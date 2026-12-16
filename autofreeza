@@ -1,0 +1,258 @@
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+local RunService = game:GetService("RunService")
+local CoreGui = game:GetService("CoreGui")
+
+local LocalPlayer = Players.LocalPlayer
+local playerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+local GUI_NAME = "RzAutoFriezaOnlyGui"
+local VERDE_FECHADO = Color3.fromRGB(65, 220, 110)
+
+local NOME_BOSS_ALVO = "FriezaBoss"
+local NOME_FORMA_SSJ2 = "SSJ2"
+local NOME_SKILL_BIGBANG = "Big Bang Attack"
+local NOME_SKILL_DEATHSAUCER = "Disco Voador da Morte"
+local NOME_SKILL_KIBLAST = "KiBurst"
+
+local COOLDOWN_BIGBANG = 3.0
+local COOLDOWN_DEATHSAUCER = 1.2
+local COOLDOWN_KIBLAST = 0.25
+local TEMPO_PRE_BOSS_SEG = 3.0
+
+local autoFriezaAtivo = false
+local autoBigBangAtivo = false
+local autoDeathSaucerAtivo = false
+local autoKiBlastAtivo = false
+local preBossAtivo = false
+
+local friezaToken = 0
+local bigBangToken = 0
+local deathSaucerToken = 0
+local kiBlastToken = 0
+local preBossToken = 0
+
+local bloqueioAuraAte = 0
+local ultimoCharacterVisto = nil
+local estavaMortoAntes = false
+
+local function getGuiParent()
+	local ok, res = pcall(function()
+		return gethui and gethui()
+	end)
+	if ok and res then return res end
+	local okCore, core = pcall(function() return CoreGui end)
+	if okCore and core then return core end
+	return playerGui
+end
+
+local guiRoot = getGuiParent()
+
+local systemFolder = ReplicatedStorage:FindFirstChild("System")
+if not systemFolder then
+	pcall(function()
+		systemFolder = ReplicatedStorage:WaitForChild("System", 3)
+	end)
+end
+
+local farmAura = systemFolder and systemFolder:FindFirstChild("FarmAura")
+local playerSkillsFolder = systemFolder and systemFolder:FindFirstChild("PlayerSkills")
+
+local function coletarRemotesDeHabilidades()
+	local lista = {}
+	local vistos = {}
+
+	local function add(obj)
+		if obj and not vistos[obj] and (obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction")) then
+			vistos[obj] = true
+			table.insert(lista, obj)
+		end
+	end
+
+	if playerSkillsFolder then
+		for _, d in ipairs(playerSkillsFolder:GetDescendants()) do
+			add(d)
+		end
+	end
+
+	for _, raiz in ipairs({ systemFolder, ReplicatedStorage, playerGui }) do
+		if raiz then
+			for _, d in ipairs(raiz:GetDescendants()) do
+				if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") then
+					local l = string.lower(d.Name)
+					if string.find(l, "ki", 1, true)
+						or string.find(l, "burst", 1, true)
+						or string.find(l, "blast", 1, true)
+						or string.find(l, "bigbang", 1, true)
+						or string.find(l, "big bang", 1, true)
+						or string.find(l, "death", 1, true)
+						or string.find(l, "saucer", 1, true)
+						or string.find(l, "morte", 1, true)
+						or string.find(l, "disco", 1, true)
+						or string.find(l, "skill", 1, true)
+						or string.find(l, "attack", 1, true) then
+						add(d)
+					end
+				end
+			end
+		end
+	end
+
+	return lista
+end
+
+local function acharRemoteTransform()
+	if not systemFolder then return nil end
+	for _, nome in ipairs({ "Transform", "Transformation", "Form", "ToggleForm" }) do
+		local r = systemFolder:FindFirstChild(nome, true)
+		if r then return r end
+	end
+	for _, d in ipairs(ReplicatedStorage:GetDescendants()) do
+		if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") then
+			local l = string.lower(d.Name)
+			if string.find(l, "transform", 1, true) or string.find(l, "form", 1, true) then
+				return d
+			end
+		end
+	end
+	return nil
+end
+
+local skillRemotes = coletarRemotesDeHabilidades()
+local transformRemote = acharRemoteTransform()
+
+local function acharFriezaBoss()
+	local world = Workspace:FindFirstChild("World")
+	local obj = (world and world:FindFirstChild(NOME_BOSS_ALVO, true)) or Workspace:FindFirstChild(NOME_BOSS_ALVO, true)
+
+	if not obj then
+		local raiz = world or Workspace
+		for _, desc in ipairs(raiz:GetDescendants()) do
+			if desc:IsA("Model") and string.find(string.lower(desc.Name), "frieza", 1, true) then
+				obj = desc
+				break
+			end
+		end
+	end
+
+	if not obj then return nil end
+
+	local modelo = obj:IsA("Model") and obj or obj:FindFirstAncestorOfClass("Model")
+	local hum = modelo and modelo:FindFirstChildOfClass("Humanoid")
+	if hum and hum.Health <= 0 then
+		return nil
+	end
+
+	local parte = nil
+	if obj:IsA("BasePart") then
+		parte = obj
+	elseif obj:IsA("Model") then
+		parte = obj:FindFirstChild("HumanoidRootPart") or obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
+	else
+		parte = obj:FindFirstChildWhichIsA("BasePart", true)
+	end
+
+	if not parte or not parte.Parent then
+		return nil
+	end
+
+	return parte
+end
+
+local function estaEmSSJ2(char)
+	if not char then return false end
+	local attr = char:GetAttribute("Form") or char:GetAttribute("Transformation") or LocalPlayer:GetAttribute("Form")
+	if typeof(attr) == "string" and string.upper(attr) == string.upper(NOME_FORMA_SSJ2) then
+		return true
+	end
+	local val = char:FindFirstChild("Form") or char:FindFirstChild("Transformation") or LocalPlayer:FindFirstChild("Form")
+	if val and val:IsA("ValueBase") and string.upper(tostring(val.Value)) == string.upper(NOME_FORMA_SSJ2) then
+		return true
+	end
+	return false
+end
+
+local function tentarGarantirSSJ2(char)
+	if estaEmSSJ2(char) then return true end
+	if transformRemote then
+		pcall(function()
+			if transformRemote:IsA("RemoteEvent") then
+				transformRemote:FireServer(NOME_FORMA_SSJ2)
+			elseif transformRemote:IsA("RemoteFunction") then
+				transformRemote:InvokeServer(NOME_FORMA_SSJ2)
+			end
+		end)
+	end
+	return estaEmSSJ2(char)
+end
+
+local function bateComSkill(nomeLower, nomeSkill)
+	local alvo = string.lower(tostring(nomeSkill or ""))
+	if alvo ~= "" and string.find(nomeLower, alvo, 1, true) then
+		return true
+	end
+	if string.find(alvo, "big", 1, true) then
+		return string.find(nomeLower, "bigbang", 1, true) or string.find(nomeLower, "big bang", 1, true) or string.find(nomeLower, "bang", 1, true)
+	end
+	if string.find(alvo, "disco", 1, true) or string.find(alvo, "death", 1, true) or string.find(alvo, "morte", 1, true) then
+		return string.find(nomeLower, "disco", 1, true)
+			or string.find(nomeLower, "morte", 1, true)
+			or string.find(nomeLower, "death", 1, true)
+			or string.find(nomeLower, "saucer", 1, true)
+	end
+	if string.find(alvo, "ki", 1, true) or string.find(alvo, "blast", 1, true) or string.find(alvo, "burst", 1, true) then
+		return string.find(nomeLower, "kiburst", 1, true)
+			or string.find(nomeLower, "kiblast", 1, true)
+			or string.find(nomeLower, "ki blast", 1, true)
+			or string.find(nomeLower, "burst", 1, true)
+			or string.find(nomeLower, "blast", 1, true)
+	end
+	return false
+end
+
+local function dispararRemotePadrao(rem, char, pos, nomeSkill)
+	if not rem or not rem.Parent or not char then return end
+	pcall(function()
+		if rem:IsA("RemoteEvent") then
+			rem:FireServer("Cast", char, pos)
+			task.wait(0.04)
+			rem:FireServer("Aim", char, pos)
+			rem:FireServer(pos)
+			if nomeSkill then
+				rem:FireServer(nomeSkill, char, pos)
+				rem:FireServer(nomeSkill, pos)
+			end
+		elseif rem:IsA("RemoteFunction") then
+			rem:InvokeServer("Cast", char, pos)
+			rem:InvokeServer("Aim", char, pos)
+			rem:InvokeServer(pos)
+		end
+	end)
+end
+
+local function dispararSkill(nomeSkill, hrp, bossParte)
+	local char = LocalPlayer.Character
+	if not char or not hrp then return end
+	local pos = bossParte and bossParte.Position or (hrp.Position + hrp.CFrame.LookVector * 25)
+
+	pcall(function()
+		if bossParte then
+			hrp.CFrame = CFrame.lookAt(hrp.Position, Vector3.new(pos.X, hrp.Position.Y, pos.Z))
+		end
+	end)
+
+	local disparouEspecifico = false
+	for _, rem in ipairs(skillRemotes) do
+		if bateComSkill(string.lower(rem.Name), nomeSkill) then
+			disparouEspecifico = true
+			dispararRemotePadrao(rem, char, pos, nomeSkill)
+		end
+	end
+
+	if not disparouEspecifico then
+		for _, rem in ipairs(skillRemotes) do
+			dispararRemotePadrao(rem, char, pos, nomeSkill)
+		end
+	end
+end
