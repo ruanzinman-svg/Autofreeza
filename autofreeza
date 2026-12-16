@@ -256,3 +256,420 @@ local function dispararSkill(nomeSkill, hrp, bossParte)
 		end
 	end
 end
+local function checarPerigoProximo(hrp)
+	local pastaAtaques = Workspace:FindFirstChild("Attacks") or Workspace:FindFirstChild("Effects")
+	if not pastaAtaques then return nil end
+
+	for _, desc in ipairs(pastaAtaques:GetDescendants()) do
+		if desc:IsA("BasePart") and desc.Transparency < 0.95 then
+			local dist = (desc.Position - hrp.Position).Magnitude
+			if dist <= 18 then
+				return desc.Position
+			end
+		end
+	end
+	return nil
+end
+
+local function posicionarNoFrieza(hrp, bossParte, relogio)
+	local perigoPos = checarPerigoProximo(hrp)
+	local bossPos = bossParte.Position
+	local flatLook = Vector3.new(bossParte.CFrame.LookVector.X, 0, bossParte.CFrame.LookVector.Z)
+	if flatLook.Magnitude < 0.01 then
+		flatLook = Vector3.new(0, 0, 1)
+	else
+		flatLook = flatLook.Unit
+	end
+
+	local lado = ((math.floor(relogio / 3) % 2) == 0) and 1 or -1
+	local destino = bossPos + (flatLook * 25 * lado) + Vector3.new(0, 2, 0)
+
+	if perigoPos then
+		local fugir = Vector3.new(hrp.Position.X - perigoPos.X, 0, hrp.Position.Z - perigoPos.Z)
+		if fugir.Magnitude > 0.01 then
+			destino = hrp.Position + (fugir.Unit * 22) + Vector3.new(0, 4, 0)
+		end
+	end
+
+	pcall(function()
+		hrp.CFrame = CFrame.lookAt(destino, Vector3.new(bossPos.X, destino.Y, bossPos.Z))
+		hrp.AssemblyLinearVelocity = Vector3.zero
+		hrp.AssemblyAngularVelocity = Vector3.zero
+	end)
+end
+
+local function farmandoAuraAgora()
+	if not preBossAtivo then
+		return false
+	end
+	return os.clock() < bloqueioAuraAte
+end
+
+pcall(function()
+	for _, parent in ipairs({ playerGui, CoreGui, guiRoot }) do
+		if parent then
+			local oldGui = parent:FindFirstChild(GUI_NAME)
+			if oldGui then oldGui:Destroy() end
+		end
+	end
+end)
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = GUI_NAME
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.Parent = guiRoot
+
+local mainFrame = Instance.new("Frame")
+mainFrame.Size = UDim2.fromOffset(252, 246)
+mainFrame.Position = UDim2.fromScale(0.03, 0.14)
+mainFrame.BackgroundColor3 = Color3.fromRGB(16, 17, 22)
+mainFrame.BorderSizePixel = 0
+mainFrame.Active = true
+mainFrame.Draggable = true
+mainFrame.Parent = screenGui
+Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 12)
+
+local mainStroke = Instance.new("UIStroke", mainFrame)
+mainStroke.Thickness = 2
+
+local rzLogoBtn = Instance.new("TextButton")
+rzLogoBtn.Size = UDim2.fromOffset(40, 28)
+rzLogoBtn.Position = UDim2.fromOffset(10, 6)
+rzLogoBtn.BackgroundTransparency = 1
+rzLogoBtn.Text = "Rz"
+rzLogoBtn.Font = Enum.Font.GothamBlack
+rzLogoBtn.TextSize = 20
+rzLogoBtn.TextXAlignment = Enum.TextXAlignment.Left
+rzLogoBtn.Active = true
+rzLogoBtn.Parent = mainFrame
+
+local hubTitle = Instance.new("TextLabel")
+hubTitle.Size = UDim2.new(1, -56, 0, 28)
+hubTitle.Position = UDim2.fromOffset(50, 6)
+hubTitle.BackgroundTransparency = 1
+hubTitle.Text = "Rz FRIEZA BOSS"
+hubTitle.Font = Enum.Font.GothamBold
+hubTitle.TextSize = 13
+hubTitle.TextXAlignment = Enum.TextXAlignment.Left
+hubTitle.Parent = mainFrame
+
+local miniBtn = Instance.new("TextButton")
+miniBtn.Size = UDim2.fromOffset(48, 48)
+miniBtn.Position = mainFrame.Position
+miniBtn.BackgroundColor3 = Color3.fromRGB(16, 17, 22)
+miniBtn.Text = "Rz"
+miniBtn.TextColor3 = VERDE_FECHADO
+miniBtn.Font = Enum.Font.GothamBlack
+miniBtn.TextSize = 21
+miniBtn.Visible = false
+miniBtn.Active = true
+miniBtn.Draggable = true
+miniBtn.Parent = screenGui
+Instance.new("UICorner", miniBtn).CornerRadius = UDim.new(0, 14)
+
+local miniStroke = Instance.new("UIStroke", miniBtn)
+miniStroke.Thickness = 2
+miniStroke.Color = VERDE_FECHADO
+
+local function criarBotaoGrade(texto, xScale, xOffset, wScale, wOffset, yPos)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(wScale, wOffset, 0, 34)
+	btn.Position = UDim2.new(xScale, xOffset, 0, yPos)
+	btn.BackgroundColor3 = Color3.fromRGB(145, 42, 46)
+	btn.Text = texto
+	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = 10
+	btn.Active = true
+	btn.Parent = mainFrame
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+	return btn
+end
+
+local autoFriezaBtn = criarBotaoGrade("Auto Frieza: OFF", 0, 10, 0.5, -14, 42)
+local preBossBtn = criarBotaoGrade("Pré-Boss (3s): OFF", 0.5, 4, 0.5, -14, 42)
+
+local autoBigBangBtn = criarBotaoGrade("Auto Big Bang: OFF", 0, 10, 0.5, -14, 82)
+local autoDeathSaucerBtn = criarBotaoGrade("Auto Death Saucer: OFF", 0.5, 4, 0.5, -14, 82)
+
+local autoKiBlastBtn = criarBotaoGrade("Auto Ki Blast: OFF", 0, 10, 1, -20, 122)
+
+local statusLbl = Instance.new("TextLabel")
+statusLbl.Size = UDim2.new(1, -20, 0, 34)
+statusLbl.Position = UDim2.fromOffset(10, 166)
+statusLbl.BackgroundTransparency = 1
+statusLbl.Text = "Estado: pronto (FriezaBoss)"
+statusLbl.TextColor3 = Color3.fromRGB(220, 225, 238)
+statusLbl.Font = Enum.Font.Gotham
+statusLbl.TextSize = 11
+statusLbl.TextXAlignment = Enum.TextXAlignment.Left
+statusLbl.TextWrapped = true
+statusLbl.Parent = mainFrame
+RunService.Heartbeat:Connect(function()
+	local char = LocalPlayer.Character
+	if char ~= ultimoCharacterVisto then
+		ultimoCharacterVisto = char
+		if estavaMortoAntes and preBossAtivo then
+			bloqueioAuraAte = os.clock() + TEMPO_PRE_BOSS_SEG
+		end
+		estavaMortoAntes = false
+	end
+
+	if char then
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		if hum and hum.Health <= 0 then
+			estavaMortoAntes = true
+		end
+	end
+end)
+
+RunService.RenderStepped:Connect(function()
+	if not mainFrame.Visible then return end
+	pcall(function()
+		local corRgb = Color3.fromHSV((tick() * 0.25) % 1, 0.9, 1)
+		rzLogoBtn.TextColor3 = corRgb
+		hubTitle.TextColor3 = corRgb
+		mainStroke.Color = corRgb
+	end)
+end)
+
+local function fecharHub()
+	miniBtn.Position = mainFrame.Position
+	mainFrame.Visible = false
+	miniBtn.Visible = true
+	miniBtn.TextColor3 = VERDE_FECHADO
+	miniStroke.Color = VERDE_FECHADO
+end
+
+local function abrirHub()
+	mainFrame.Position = miniBtn.Position
+	miniBtn.Visible = false
+	mainFrame.Visible = true
+end
+
+rzLogoBtn.MouseButton1Click:Connect(fecharHub)
+miniBtn.MouseButton1Click:Connect(abrirHub)
+
+preBossBtn.MouseButton1Click:Connect(function()
+	preBossAtivo = not preBossAtivo
+	preBossToken += 1
+	local tk = preBossToken
+
+	if preBossAtivo then
+		bloqueioAuraAte = os.clock() + TEMPO_PRE_BOSS_SEG
+		preBossBtn.Text = "Pré-Boss (3s): ON"
+		preBossBtn.BackgroundColor3 = Color3.fromRGB(42, 138, 72)
+
+		task.spawn(function()
+			local avisouParada = false
+			while preBossAtivo and tk == preBossToken do
+				pcall(function()
+					local agora = os.clock()
+					if agora < bloqueioAuraAte then
+						avisouParada = false
+						local char = LocalPlayer.Character
+						if farmAura then farmAura:FireServer() end
+						if char then tentarGarantirSSJ2(char) end
+						local restante = math.max(0, bloqueioAuraAte - agora)
+						statusLbl.Text = string.format("Estado: Aura %.1fs (parando em breve)", restante)
+						statusLbl.TextColor3 = Color3.fromRGB(255, 220, 75)
+					elseif not avisouParada then
+						avisouParada = true
+						statusLbl.Text = "Estado: Aura parada -> Pronto no Frieza!"
+						statusLbl.TextColor3 = Color3.fromRGB(120, 235, 155)
+					end
+				end)
+				task.wait(0.1)
+			end
+		end)
+	else
+		bloqueioAuraAte = 0
+		preBossBtn.Text = "Pré-Boss (3s): OFF"
+		preBossBtn.BackgroundColor3 = Color3.fromRGB(145, 42, 46)
+		statusLbl.Text = "Estado: Pré-Boss desligado"
+		statusLbl.TextColor3 = Color3.fromRGB(220, 225, 238)
+	end
+end)
+
+autoFriezaBtn.MouseButton1Click:Connect(function()
+	autoFriezaAtivo = not autoFriezaAtivo
+	friezaToken += 1
+	local tk = friezaToken
+
+	if autoFriezaAtivo then
+		autoFriezaBtn.Text = "Auto Frieza: ON"
+		autoFriezaBtn.BackgroundColor3 = Color3.fromRGB(42, 138, 72)
+
+		task.spawn(function()
+			local ultimaSsj2 = 0
+
+			while autoFriezaAtivo and tk == friezaToken do
+				pcall(function()
+					local agora = os.clock()
+					if farmandoAuraAgora() then
+						return
+					end
+
+					local char = LocalPlayer.Character
+					local hrp = char and char:FindFirstChild("HumanoidRootPart")
+					local hum = char and char:FindFirstChildOfClass("Humanoid")
+					local bossParte = acharFriezaBoss()
+
+					if char and hrp and hum and hum.Health > 0 and bossParte then
+						posicionarNoFrieza(hrp, bossParte, agora)
+						if (agora - ultimaSsj2) >= 1.5 then
+							ultimaSsj2 = agora
+							tentarGarantirSSJ2(char)
+						end
+						statusLbl.Text = "Estado: Auto Frieza -> FriezaBoss"
+						statusLbl.TextColor3 = Color3.fromRGB(120, 235, 155)
+					else
+						statusLbl.Text = "Estado: aguardando FriezaBoss..."
+						statusLbl.TextColor3 = Color3.fromRGB(220, 225, 238)
+					end
+				end)
+				task.wait(0.1)
+			end
+		end)
+	else
+		autoFriezaBtn.Text = "Auto Frieza: OFF"
+		autoFriezaBtn.BackgroundColor3 = Color3.fromRGB(145, 42, 46)
+	end
+end)
+
+autoBigBangBtn.MouseButton1Click:Connect(function()
+	autoBigBangAtivo = not autoBigBangAtivo
+	bigBangToken += 1
+	local tk = bigBangToken
+
+	if autoBigBangAtivo then
+		autoBigBangBtn.Text = "Auto Big Bang: ON"
+		autoBigBangBtn.BackgroundColor3 = Color3.fromRGB(42, 138, 72)
+
+		task.spawn(function()
+			local ultimoDisparo = 0
+			local ultimaSsj2 = 0
+
+			while autoBigBangAtivo and tk == bigBangToken do
+				pcall(function()
+					local agora = os.clock()
+					if farmandoAuraAgora() then
+						return
+					end
+
+					local char = LocalPlayer.Character
+					local hrp = char and char:FindFirstChild("HumanoidRootPart")
+					local hum = char and char:FindFirstChildOfClass("Humanoid")
+					local bossParte = acharFriezaBoss()
+
+					if char and hrp and hum and hum.Health > 0 then
+						if (agora - ultimaSsj2) >= 1.5 then
+							ultimaSsj2 = agora
+							tentarGarantirSSJ2(char)
+						end
+						if (agora - ultimoDisparo) >= COOLDOWN_BIGBANG then
+							ultimoDisparo = agora
+							dispararSkill(NOME_SKILL_BIGBANG, hrp, bossParte)
+							statusLbl.Text = "Estado: Big Bang -> FriezaBoss"
+							statusLbl.TextColor3 = Color3.fromRGB(120, 235, 155)
+						end
+					end
+				end)
+				task.wait(0.12)
+			end
+		end)
+	else
+		autoBigBangBtn.Text = "Auto Big Bang: OFF"
+		autoBigBangBtn.BackgroundColor3 = Color3.fromRGB(145, 42, 46)
+	end
+end)
+
+autoDeathSaucerBtn.MouseButton1Click:Connect(function()
+	autoDeathSaucerAtivo = not autoDeathSaucerAtivo
+	deathSaucerToken += 1
+	local tk = deathSaucerToken
+
+	if autoDeathSaucerAtivo then
+		autoDeathSaucerBtn.Text = "Auto Death Saucer: ON"
+		autoDeathSaucerBtn.BackgroundColor3 = Color3.fromRGB(42, 138, 72)
+
+		task.spawn(function()
+			local ultimoDisparo = 0
+			local ultimaSsj2 = 0
+
+			while autoDeathSaucerAtivo and tk == deathSaucerToken do
+				pcall(function()
+					local agora = os.clock()
+					if farmandoAuraAgora() then
+						return
+					end
+
+					local char = LocalPlayer.Character
+					local hrp = char and char:FindFirstChild("HumanoidRootPart")
+					local hum = char and char:FindFirstChildOfClass("Humanoid")
+					local bossParte = acharFriezaBoss()
+
+					if char and hrp and hum and hum.Health > 0 then
+						if (agora - ultimaSsj2) >= 1.5 then
+							ultimaSsj2 = agora
+							tentarGarantirSSJ2(char)
+						end
+						if (agora - ultimoDisparo) >= COOLDOWN_DEATHSAUCER then
+							ultimoDisparo = agora
+							dispararSkill(NOME_SKILL_DEATHSAUCER, hrp, bossParte)
+							statusLbl.Text = "Estado: Death Saucer -> FriezaBoss"
+							statusLbl.TextColor3 = Color3.fromRGB(120, 235, 155)
+						end
+					end
+				end)
+				task.wait(0.1)
+			end
+		end)
+	else
+		autoDeathSaucerBtn.Text = "Auto Death Saucer: OFF"
+		autoDeathSaucerBtn.BackgroundColor3 = Color3.fromRGB(145, 42, 46)
+	end
+end)
+
+autoKiBlastBtn.MouseButton1Click:Connect(function()
+	autoKiBlastAtivo = not autoKiBlastAtivo
+	kiBlastToken += 1
+	local tk = kiBlastToken
+
+	if autoKiBlastAtivo then
+		autoKiBlastBtn.Text = "Auto Ki Blast: ON"
+		autoKiBlastBtn.BackgroundColor3 = Color3.fromRGB(42, 138, 72)
+
+		task.spawn(function()
+			local ultimoDisparo = 0
+
+			while autoKiBlastAtivo and tk == kiBlastToken do
+				pcall(function()
+					if farmandoAuraAgora() then
+						return
+					end
+
+					local char = LocalPlayer.Character
+					local hrp = char and char:FindFirstChild("HumanoidRootPart")
+					local hum = char and char:FindFirstChildOfClass("Humanoid")
+					local bossParte = acharFriezaBoss()
+
+					if char and hrp and hum and hum.Health > 0 then
+						local agora = os.clock()
+						if (agora - ultimoDisparo) >= COOLDOWN_KIBLAST then
+							ultimoDisparo = agora
+							dispararSkill(NOME_SKILL_KIBLAST, hrp, bossParte)
+							statusLbl.Text = "Estado: Ki Blast -> FriezaBoss"
+							statusLbl.TextColor3 = Color3.fromRGB(120, 235, 155)
+						end
+					end
+				end)
+				task.wait(0.08)
+			end
+		end)
+	else
+		autoKiBlastBtn.Text = "Auto Ki Blast: OFF"
+		autoKiBlastBtn.BackgroundColor3 = Color3.fromRGB(145, 42, 46)
+	end
+end)
